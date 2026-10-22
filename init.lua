@@ -205,6 +205,38 @@ plugins = {
       vim.keymap.set('n', ']d', vim.diagnostic.goto_next, opts)
       vim.keymap.set('n', '<space>q', vim.diagnostic.setloclist, opts)
 
+      local make_entry = require('telescope.make_entry')
+
+      -- LSP 结果先显示去空白后的代码，再显示相对路径和行号。
+      local function make_lsp_entry(item)
+        local filename = item.filename or vim.api.nvim_buf_get_name(item.bufnr)
+        local display_filename = vim.fn.fnamemodify(filename, ":p:.")
+        local text = vim.trim(item.text or "")
+        local location = string.format("%s:%d", display_filename, item.lnum)
+
+        return make_entry.set_default_entry_mt({
+          value = item,
+          ordinal = text .. " " .. filename .. " " .. location,
+          display = text .. " | " .. location,
+          bufnr = item.bufnr,
+          filename = filename,
+          lnum = item.lnum,
+          col = item.col,
+          text = text,
+          start = item.start,
+          finish = item.finish,
+        }, {})
+      end
+
+      local function lsp_picker(picker)
+        return function()
+          picker({
+            entry_maker = make_lsp_entry,
+            wrap_results = true,
+          })
+        end
+      end
+
       -- Use an on_attach function to only map the following keys
       -- after the language server attaches to the current buffer
       local on_attach = function(client, bufnr)
@@ -226,10 +258,10 @@ plugins = {
         vim.keymap.set('n', '<space>ca', vim.lsp.buf.code_action, bufopts) --
 
         local builtin = require('telescope.builtin')
-        vim.keymap.set('n', 'gD', builtin.lsp_type_definitions, bufopts) -- 跳转到声明，一般在头文件中
-        vim.keymap.set('n', 'gd', builtin.lsp_definitions, bufopts) -- 跳转到定义
-        vim.keymap.set('n', 'gr', builtin.lsp_references, bufopts) -- 查看哪里使用了当前的符号
-        vim.keymap.set('n', 'gi', builtin.lsp_implementations, bufopts) -- 跳到实现（C中不常用，go语言或者C++中一般会对interface，跳到其实现的地方）
+        vim.keymap.set('n', 'gD', lsp_picker(builtin.lsp_type_definitions), bufopts) -- 跳转到声明，一般在头文件中
+        vim.keymap.set('n', 'gd', lsp_picker(builtin.lsp_definitions), bufopts) -- 跳转到定义
+        vim.keymap.set('n', 'gr', lsp_picker(builtin.lsp_references), bufopts) -- 查看哪里使用了当前的符号
+        vim.keymap.set('n', 'gi', lsp_picker(builtin.lsp_implementations), bufopts) -- 跳到实现（C中不常用，go语言或者C++中一般会对interface，跳到其实现的地方）
 
         vim.keymap.set('n', '<space>f', function()
           vim.lsp.buf.format {
@@ -444,9 +476,32 @@ plugins = {
 
     config = function()
       local builtin = require('telescope.builtin')
+      local make_entry = require('telescope.make_entry')
+
+      local function make_live_grep_entry_maker(opts)
+        local base_entry_maker
+
+        return function(line)
+          base_entry_maker = base_entry_maker or make_entry.gen_from_vimgrep(opts)
+          local entry = base_entry_maker(line)
+
+          entry.display = function(item)
+            local filename = vim.fn.fnamemodify(item.filename, ":p:.")
+            return vim.trim(item.text or "") .. " | " .. filename .. ":" .. item.lnum
+          end
+
+          return entry
+        end
+      end
+
       vim.keymap.set('n', '<leader>ff', builtin.find_files, {}) -- 查找文件，类似于fzf
       vim.keymap.set('n', '<leader>fg', function()
-        builtin.live_grep({ default_text = vim.fn.expand('<cword>') })
+        local opts = {
+          default_text = vim.fn.expand('<cword>'),
+          wrap_results = true,
+        }
+        opts.entry_maker = make_live_grep_entry_maker(opts)
+        builtin.live_grep(opts)
       end, {}) -- 在当前目录全局查找当前字符串
 
       vim.keymap.set('n', '<leader>fb', builtin.buffers, {}) -- 查找nvim打开的buffer
