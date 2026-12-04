@@ -141,6 +141,54 @@ end
 vim.keymap.set('n', '<leader><tab>', handle_tab_combo,
   { noremap=true, silent=true, desc = "Tab settings menu" })
 
+-- 去掉代码行首尾的空白字符。vim.trim 只处理 ASCII 空白，
+-- 全角空格（U+3000）/ 不换行空格（U+00A0）在中文内容里常见，这里一并去掉。
+local function strip_text(text)
+  text = vim.trim(text or "")
+  if text == "" then
+    return text
+  end
+
+  local spaces = "[" .. vim.fn.nr2char(0x3000) .. vim.fn.nr2char(0x00a0) .. "]"
+  text = vim.fn.substitute(text, "^" .. spaces .. "*", "", "")
+  text = vim.fn.substitute(text, spaces .. "*$", "", "")
+  return vim.trim(text)
+end
+
+-- telescope 结果行：内容靠左，位置（相对路径:行号）靠右，中间用空格撑开。
+-- 结果窗口宽度会随窗口大小/布局变化，所以放到渲染时再计算，避免对齐错位。
+local function telescope_entry_line(text, location)
+  local strings = require('plenary.strings')
+
+  text = strip_text(text)
+  location = location or ""
+
+  -- 去掉 telescope 加在每行前面的选择光标（"> "），再留 1 列余量
+  local width = vim.o.columns - 4
+  local status = require('telescope.state').get_status(vim.api.nvim_get_current_buf())
+  local results = status.layout and status.layout.results
+  if results and results.winid and vim.api.nvim_win_is_valid(results.winid) then
+    local caret = status.picker and status.picker.selection_caret or "> "
+    width = vim.api.nvim_win_get_width(results.winid) - strings.strdisplaywidth(caret) - 1
+  end
+  width = math.max(width, 20)
+
+  -- 位置太长时从左边截断，保留文件名和行号；内容太长时从右边截断，保证位置总能显示
+  local location_width = strings.strdisplaywidth(location)
+  if location_width > width - 10 then
+    location = strings.truncate(location, width - 10, "…", -1)
+    location_width = strings.strdisplaywidth(location)
+  end
+
+  local text_width = strings.strdisplaywidth(text)
+  if text_width > width - location_width - 2 then
+    text = strings.truncate(text, width - location_width - 2, "…")
+    text_width = strings.strdisplaywidth(text)
+  end
+
+  return text .. string.rep(" ", math.max(width - text_width - location_width, 2)) .. location
+end
+
 plugins = {
   -- scheme
   -- 主题，这个颜色柔和不伤眼，长时间看不累
@@ -207,7 +255,7 @@ plugins = {
 
       local make_entry = require('telescope.make_entry')
 
-      -- LSP 结果先显示去空白后的代码，再显示相对路径和行号。
+      -- LSP 结果：去空白后的代码靠左，相对路径和行号靠右。
       local function make_lsp_entry(item)
         local filename = item.filename or vim.api.nvim_buf_get_name(item.bufnr)
         local display_filename = vim.fn.fnamemodify(filename, ":p:.")
@@ -217,7 +265,9 @@ plugins = {
         return make_entry.set_default_entry_mt({
           value = item,
           ordinal = text .. " " .. filename .. " " .. location,
-          display = text .. " | " .. location,
+          display = function()
+            return telescope_entry_line(text, location)
+          end,
           bufnr = item.bufnr,
           filename = filename,
           lnum = item.lnum,
@@ -485,9 +535,11 @@ plugins = {
           base_entry_maker = base_entry_maker or make_entry.gen_from_vimgrep(opts)
           local entry = base_entry_maker(line)
 
+          local display_filename = vim.fn.fnamemodify(entry.filename, ":p:.")
+          local location = string.format("%s:%d", display_filename, entry.lnum)
+
           entry.display = function(item)
-            local filename = vim.fn.fnamemodify(item.filename, ":p:.")
-            return vim.trim(item.text or "") .. " | " .. filename .. ":" .. item.lnum
+            return telescope_entry_line(item.text, location)
           end
 
           return entry
