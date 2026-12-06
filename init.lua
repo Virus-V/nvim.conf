@@ -189,7 +189,7 @@ local function telescope_entry_line(text, location)
   return text .. string.rep(" ", math.max(width - text_width - location_width, 2)) .. location
 end
 
-plugins = {
+local plugins = {
   -- scheme
   -- 主题，这个颜色柔和不伤眼，长时间看不累
   {
@@ -291,7 +291,7 @@ plugins = {
       -- after the language server attaches to the current buffer
       local on_attach = function(client, bufnr)
         -- Enable completion triggered by <c-x><c-o>
-        vim.api.nvim_buf_set_option(bufnr, 'omnifunc', 'v:lua.vim.lsp.omnifunc')
+        vim.bo[bufnr].omnifunc = 'v:lua.vim.lsp.omnifunc'
 
         -- Mappings.
         -- See `:help vim.lsp.*` for documentation on any of the below functions
@@ -361,7 +361,7 @@ plugins = {
       "neovim/nvim-lspconfig",
     },
     config = function()
-      require("go").setup(config)
+      require("go").setup({})
       local format_sync_grp = vim.api.nvim_create_augroup("GoFormat", {})
       vim.api.nvim_create_autocmd("BufWritePre", {
         pattern = "*.go",
@@ -621,4 +621,4 @@ plugins = {
   },
 }
 
-require("lazy").setup(plugins, opts)
+require("lazy").setup(plugins, {})
